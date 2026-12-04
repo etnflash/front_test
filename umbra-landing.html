@@ -1,0 +1,517 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>UMBRA — 착륙 작전</title>
+<style>
+:root{color-scheme:dark;--ink:#0c1016;--panel:#131922;--line:#2a333e;--muted:#a1aeba;--paper:#f3f4ed;--amber:#ffbe77;--mint:#95e2c8}
+*{box-sizing:border-box}
+body{margin:0;background:radial-gradient(ellipse at 50% 0,#202733,#0c1016 65%);color:var(--paper);font:15px/1.55 system-ui,-apple-system,sans-serif;min-height:100vh}
+main{width:min(1130px,calc(100% - 44px));margin:auto;padding:34px 0 25px}
+header{display:flex;justify-content:space-between;align-items:end;gap:15px;margin-bottom:20px}
+h1{font-size:clamp(32px,6vw,76px);line-height:.92;letter-spacing:-.075em;margin:0;font-weight:900}
+h1 span{color:var(--amber)}
+.subtitle{font-size:14px;color:var(--muted);margin:10px 0 0}
+.mono,.topline,.readings label,.control-key{font-family:ui-monospace,Consolas,monospace}
+.header-label{color:var(--mint);font-size:12px;white-space:nowrap;letter-spacing:.04em}
+.header-label::before{content:"";display:inline-block;width:7px;height:7px;background:var(--mint);border-radius:50%;margin-right:9px;box-shadow:0 0 12px var(--mint)}
+.shell{border:1px solid var(--line);border-radius:13px;overflow:hidden;box-shadow:0 24px 65px #0007;background:var(--panel)}
+.topline{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:9px 15px;font-size:12px;color:var(--muted);border-bottom:1px solid var(--line)}
+.topline strong{color:var(--amber);font-weight:700}
+.stage{position:relative;background:#101620;overflow:hidden;isolation:isolate}
+canvas{width:100%;display:block;aspect-ratio:1000/476}
+.overlay{position:absolute;inset:0;display:grid;place-items:center;padding:10px;background:#070a1066}
+.overlay[hidden]{display:none}
+.dialog{width:min(470px,100%);padding:24px 27px;border:1px solid #65707d;border-radius:10px;background:#111821ed;box-shadow:0 16px 44px #0008}
+.dialog small{color:var(--amber);font-weight:bold;letter-spacing:.09em}
+.dialog h2{margin:4px 0 8px;font-size:clamp(22px,4vw,39px);letter-spacing:-.055em;line-height:1.1}
+.dialog p{margin:0 0 16px;color:#c1cbd4;font-size:14px}
+button{font:inherit;cursor:pointer;border:1px solid #434e5b;border-radius:7px;background:#1b232e;color:var(--paper)}
+button:hover{border-color:var(--amber)}
+button:focus-visible{outline:2px solid var(--mint);outline-offset:3px}
+.primary{min-height:42px;padding:7px 16px;background:var(--amber);color:#221607;border-color:var(--amber);font-weight:800}
+.readings{display:grid;grid-template-columns:repeat(5,1fr);border-top:1px solid var(--line)}
+.readings>div{min-width:0;padding:11px 14px;border-right:1px solid var(--line)}
+.readings>div:last-child{border-right:0}
+.readings label{display:block;color:var(--muted);font-size:11px;margin-bottom:3px}
+.readings output{font:700 clamp(13px,2.2vw,23px)/1.2 ui-monospace,Consolas,monospace;white-space:nowrap}
+.readings output.safe{color:var(--mint)}
+.readings output.caution{color:var(--amber)}
+.readings output.danger{color:#ff978c}
+.fuel-bar{height:3px;background:#384151;margin-top:7px;border-radius:3px;overflow:hidden}
+.fuel-bar i{display:block;height:100%;background:var(--amber)}
+footer{display:flex;gap:10px;justify-content:space-between;align-items:center;margin-top:13px;flex-wrap:wrap}
+.controls,.tools{display:flex;flex-wrap:wrap;gap:6px}
+.controls button,.tools button{min-height:41px;padding:5px 10px;font-size:12px;touch-action:none;user-select:none}
+.controls button.active{background:var(--mint);color:#102724;border-color:var(--mint)}
+.control-key{font-size:15px;font-weight:800;color:inherit;margin-right:4px}
+.criteria{color:var(--muted);font-size:12px;margin:11px 0 0}
+@media(max-width:630px){main{width:calc(100% - 20px);padding-top:23px}header{align-items:start}.header-label{font-size:10px}.subtitle{font-size:12px}.topline{padding:7px 8px;font-size:10px}.readings>div{padding:8px 4px;text-align:center}.readings label{font-size:9px}.readings output{font-size:11px}.dialog{padding:11px 13px}.dialog p{margin-bottom:8px;font-size:12px}.dialog small{font-size:10px}.primary{min-height:33px;padding:3px 10px}.stage canvas{aspect-ratio:auto;height:clamp(185px,53vw,330px)}}
+</style>
+</head>
+<body>
+<main>
+<header>
+<div><h1>UMBRA<span>.</span></h1><p class="subtitle">착륙 작전 · 세 관측소에 보급품을 전달하세요.</p></div>
+<div class="header-label mono">탐사선 U-07</div>
+</header>
+<section class="shell" aria-label="비행 화면">
+<div class="topline"><strong id="mission"></strong><span id="best"></span></div>
+<div class="stage">
+<canvas id="flight" width="1000" height="476" role="img" aria-label="탐사선과 착륙장"></canvas>
+<div class="overlay" id="overlay">
+<div class="dialog" role="region" aria-label="작전 안내">
+<small id="eyebrow"></small><h2 id="title"></h2><p id="message"></p>
+<button id="action" class="primary" type="button"></button>
+</div>
+</div>
+</div>
+<div class="readings" aria-label="비행 계기">
+<div><label for="alt">고도</label><output id="alt"></output></div>
+<div><label for="down">하강 속도</label><output id="down"></output></div>
+<div><label for="side">수평 속도</label><output id="side"></output></div>
+<div><label for="wind">돌풍</label><output id="wind"></output></div>
+<div><label for="fuel">연료</label><output id="fuel"></output><div class="fuel-bar" aria-hidden="true"><i id="fuelBar"></i></div></div>
+</div>
+</section>
+<footer>
+<div class="controls" aria-label="조종 버튼">
+<button data-key="left" type="button"><span class="control-key">←</span>왼쪽 추력</button>
+<button data-key="thrust" type="button"><span class="control-key">↑</span>위쪽 추력</button>
+<button data-key="right" type="button"><span class="control-key">→</span>오른쪽 추력</button>
+</div>
+<div class="tools">
+<button id="pause" type="button">일시정지 · P</button>
+<button id="restart" type="button">재시도 · R</button>
+</div>
+</footer>
+<p class="criteria">착륙 조건 · 기체 전체가 녹색 패드 안에 있고, 하강 속도 32 m/s 이하 · 수평 속도 22 m/s 이하</p>
+</main>
+<script>
+'use strict';
+
+const get = id => document.getElementById(id);
+const canvas = get('flight');
+const ctx = canvas.getContext('2d');
+const width = canvas.width;
+const height = canvas.height;
+const hullHalfWidth = 15;
+const feetOffset = 17;
+const stages = [
+  {name:'새벽 평원', spawn:400, pad:520, span:176, ground:396, fuel:100, gust:0, color:'#d8ad9e'},
+  {name:'황혼 능선', spawn:350, pad:565, span:138, ground:381, fuel:88, gust:15, color:'#dfa789'},
+  {name:'외곽 관측소', spawn:665, pad:440, span:106, ground:400, fuel:79, gust:25, color:'#c69a9e'}
+];
+
+const keys = {ArrowLeft:'left', ArrowRight:'right', ArrowUp:'thrust', KeyA:'left', KeyD:'right', KeyW:'thrust', Space:'thrust'};
+const keyboard = new Set();
+const touch = new Map();
+const controls = Array.from(document.querySelectorAll('[data-key]'));
+let index = 0;
+let phase = 'ready';
+let ship;
+let elapsed;
+let terrain;
+let drift;
+let particles = [];
+let points = 0;
+let best = 0;
+try { best = Number(localStorage.getItem('umbra-best-v1')) || 0; } catch {}
+
+function randomSequence(seed) {
+  return () => {
+    seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+    return seed / 4294967296;
+  };
+}
+
+const rand = randomSequence(700);
+const stars = Array.from({length:215}, () => [rand()*width, rand()*350, .35+rand()*1.4, .2+rand()*.7]);
+const planetPits = Array.from({length:45}, () => [rand()*130-65, rand()*130-65, 2+rand()*16, rand()*.17]);
+const surfacePits = Array.from({length:190}, () => [rand()*width, rand()*95, 1+rand()*11, rand()]);
+const level = () => stages[index];
+const pressed = action => Array.from(keyboard).some(code => keys[code] === action) || Array.from(touch.values()).includes(action);
+const clamp = (value, low, high) => Math.min(high, Math.max(low, value));
+
+function reset() {
+  const site = level();
+  const segments = randomSequence(90 + index);
+  const left = site.pad - site.span/2;
+  const right = site.pad + site.span/2;
+  terrain = [[0,site.ground-31]];
+  for (let x=40; x<width; x+=35) {
+    if (x < left-22 || x > right+22) {
+      const distance = Math.min(1, Math.abs(x-site.pad)/240);
+      terrain.push([x, site.ground + distance*(segments()*74-62)]);
+    }
+  }
+  terrain.push([left-22,site.ground+3], [left,site.ground], [right,site.ground],
+    [right+22,site.ground+5], [width,site.ground-26]);
+  terrain.sort((a,b) => a[0]-b[0]);
+  ship = {x:site.spawn,y:110,vx:0,vy:0,fuel:site.fuel,lean:0,thrust:false,side:0};
+  particles = [];
+  elapsed = 0;
+  drift = 0;
+  get('mission').textContent = `관측소 ${index+1}/${stages.length} · ${site.name}`;
+  updateReadings();
+}
+
+function surface(x) {
+  for (let i=1; i<terrain.length; i++) {
+    const [right,y2] = terrain[i];
+    if (x<=right) {
+      const [left,y1] = terrain[i-1];
+      return y1+(y2-y1)*(x-left)/(right-left);
+    }
+  }
+  return terrain.at(-1)[1];
+}
+
+function show(label,title,message,button,next) {
+  get('eyebrow').textContent = label;
+  get('title').textContent = title;
+  get('message').textContent = message;
+  get('action').textContent = button;
+  get('action').onclick = next;
+  get('overlay').hidden = false;
+}
+
+function clearInputs() {
+  keyboard.clear();
+  touch.clear();
+  controls.forEach(button => button.classList.remove('active'));
+}
+
+function begin() {
+  phase = 'playing';
+  get('overlay').hidden = true;
+  get('pause').textContent = '일시정지 · P';
+  get('action').blur();
+}
+
+function retry() {
+  clearInputs();
+  if (phase === 'landed') points = Math.max(0,points-ship.awarded);
+  if (phase === 'complete') {points=0;index=0;}
+  reset();
+  begin();
+}
+
+function pause() {
+  if (phase === 'paused') { begin(); return; }
+  if (phase !== 'playing') return;
+  phase = 'paused';
+  clearInputs();
+  get('pause').textContent = '계속하기 · P';
+  show('비행 중단','일시정지','계속하기를 누르면 멈춘 위치에서 비행을 재개합니다.','계속하기',begin);
+}
+
+function finish(reason) {
+  clearInputs();
+  ship.thrust = false;
+  ship.side = 0;
+  if (reason) {
+    phase = 'crashed';
+    for (let i=0; i<27; i++) spark(true);
+    show('작전 실패','착륙 실패',reason,'이 구간 다시 시도',retry);
+    return;
+  }
+  ship.y = level().ground-feetOffset;
+  ship.lean = 0;
+  ship.awarded = 100 + Math.floor(ship.fuel*2);
+  ship.vx = 0;
+  ship.vy = 0;
+  points += ship.awarded;
+  if (index+1 === stages.length) {
+    phase = 'complete';
+    best = Math.max(best,points);
+    try { localStorage.setItem('umbra-best-v1',String(best)); } catch {}
+    show('작전 완료','보급 완료',`세 관측소에 모두 도착했습니다. 최종 점수 ${points}점.`,'처음부터 다시',retry);
+  } else {
+    phase = 'landed';
+    show('보급품 전달',`${level().name} 착륙 성공`,`+${ship.awarded}점 · 다음 관측소에서는 돌풍이 기체를 밀어냅니다.`,'다음 관측소',() => {index++; reset();begin();});
+  }
+  updateReadings();
+}
+
+function spark(crash=false) {
+  const life = crash ? .5+Math.random()*.45 : .16+Math.random()*.34;
+  particles.push({
+    x: ship.x+(crash ? 0 : ship.side ? -ship.side*13 : 0),
+    y: ship.y+(crash ? 8 : ship.side ? 4 : 12),
+    vx: (Math.random()-.5)*(crash ? 220 : 35)-ship.side*95,
+    vy: crash ? -Math.random()*150 : ship.side ? 12+Math.random()*25 : 60+Math.random()*65,
+    life, max:life, size:1+Math.random()*3
+  });
+}
+
+function step(dt) {
+  elapsed += dt;
+  const site = level();
+  drift = site.gust*(.78*Math.sin(elapsed*.9+index)+.22*Math.sin(elapsed*2.25));
+  const side = Number(pressed('right'))-Number(pressed('left'));
+  const thrust = pressed('thrust');
+  const burn = Number(thrust)*8 + Math.abs(side)*3;
+  const power = burn ? Math.min(1,ship.fuel/(burn*dt)) : 0;
+  ship.fuel = Math.max(0,ship.fuel-burn*dt);
+  ship.thrust = thrust && power>0;
+  ship.side = power>0 ? side : 0;
+  ship.lean += ((ship.side*.19)-ship.lean)*Math.min(1,dt*9);
+  ship.vx = clamp(ship.vx+(side*86*power+drift-ship.vx*.15)*dt,-130,130);
+  ship.vy = clamp(ship.vy+(37-111*Number(thrust)*power-ship.vy*.045)*dt,-125,170);
+  ship.x += ship.vx*dt;
+  ship.y += ship.vy*dt;
+  if (ship.y<25) {ship.y=25;ship.vy=Math.max(ship.vy,0);}
+  if (ship.x<hullHalfWidth || ship.x>width-hullHalfWidth) {
+    ship.x = clamp(ship.x,hullHalfWidth,width-hullHalfWidth);
+    finish('비행 구역을 벗어났습니다. 반대쪽 추력을 써서 수평 이동을 멈춰 보세요.');
+    return;
+  }
+  if (ship.thrust || ship.side) spark();
+  const floor = Math.min(surface(ship.x-hullHalfWidth),surface(ship.x),surface(ship.x+hullHalfWidth));
+  if (ship.y+feetOffset<floor) return;
+  ship.y = floor-feetOffset;
+  const onPad = Math.abs(ship.x-site.pad)+hullHalfWidth <= site.span/2;
+  if (!onPad) finish('착륙 패드를 벗어났습니다. 아래의 녹색 표식 안으로 기체를 옮겨 보세요.');
+  else if (ship.vy>32) finish(`하강 속도 ${Math.ceil(ship.vy)} m/s. 바닥에 닿기 전에 ↑로 하강 속도를 줄여 보세요.`);
+  else if (Math.abs(ship.vx)>22) finish(`수평 속도 ${Math.ceil(Math.abs(ship.vx))} m/s. 진행 방향 반대쪽으로 추력을 주세요.`);
+  else finish('');
+}
+
+function updateReadings() {
+  const set = (id,value,status='') => {
+    const el = get(id);
+    el.value = value;
+    el.className = status;
+  };
+  const altitude = Math.max(0,Math.ceil(surface(ship.x)-ship.y-feetOffset));
+  const falling = Math.max(0,ship.vy);
+  const lateral = Math.abs(ship.vx);
+  set('alt',`${altitude} m`);
+  set('down',ship.vy<-.5 ? `↑ ${Math.round(-ship.vy)} m/s` : `${Math.ceil(falling)} m/s`, falling<=32 ? 'safe' : 'danger');
+  set('side',`${lateral<.5?'':ship.vx<0?'← ':'→ '}${Math.ceil(lateral)} m/s`,lateral<=22 ? 'safe' : 'danger');
+  set('wind',Math.abs(drift)<.5 ? '0 m/s²' : `${drift<0?'←':'→'} ${Math.round(Math.abs(drift))} m/s²`,'caution');
+  set('fuel',`${Math.ceil(ship.fuel)}%`,ship.fuel<20 ? 'danger' : 'caution');
+  get('fuelBar').style.width = `${ship.fuel}%`;
+  get('best').textContent = `${points}점 · 최고 ${best}점`;
+}
+
+function landscape() {
+  const sky = ctx.createLinearGradient(0,0,0,height);
+  sky.addColorStop(0,'#101620');
+  sky.addColorStop(.59,'#232735');
+  sky.addColorStop(1,'#784e50');
+  ctx.fillStyle=sky;
+  ctx.fillRect(0,0,width,height);
+  const glow = ctx.createRadialGradient(760,132,10,760,132,228);
+  glow.addColorStop(0,'#f0a77d35');
+  glow.addColorStop(1,'#f0a77d00');
+  ctx.fillStyle=glow;
+  ctx.fillRect(0,0,width,height);
+  for (const [x,y,size,alpha] of stars) {
+    ctx.fillStyle=`rgba(240,232,222,${alpha})`;
+    ctx.fillRect(x,y,size,size);
+  }
+
+  ctx.save();
+  ctx.translate(765,129);
+  ctx.beginPath();
+  ctx.arc(0,0,67,0,Math.PI*2);
+  ctx.clip();
+  const planet = ctx.createLinearGradient(-62,-60,43,70);
+  planet.addColorStop(0,'#f5d0a4');
+  planet.addColorStop(.45,level().color);
+  planet.addColorStop(1,'#514351');
+  ctx.fillStyle=planet;
+  ctx.fillRect(-70,-70,140,140);
+  for (const [x,y,r,a] of planetPits) {
+    ctx.beginPath();
+    ctx.ellipse(x,y,r,r*.48,-.42,0,Math.PI*2);
+    ctx.fillStyle=`rgba(71,53,67,${a})`;
+    ctx.fill();
+  }
+  ctx.restore();
+
+  for (let layer=0; layer<3; layer++) {
+    ctx.beginPath();
+    ctx.moveTo(0,height);
+    for (let x=0; x<=width; x+=10) {
+      const y = 282+layer*40+Math.sin(x/(61+layer*28)+index+layer)*21+
+        Math.sin(x/(20+layer*9)+layer)*8;
+      ctx.lineTo(x,y);
+    }
+    ctx.lineTo(width,height);
+    ctx.fillStyle=['#41404c','#34343f','#292b35'][layer];
+    ctx.fill();
+  }
+
+  ctx.beginPath();
+  ctx.moveTo(...terrain[0]);
+  for (const point of terrain.slice(1)) ctx.lineTo(...point);
+  ctx.lineTo(width,height);
+  ctx.lineTo(0,height);
+  ctx.closePath();
+  const soil=ctx.createLinearGradient(0,320,0,height);
+  soil.addColorStop(0,'#50515b');
+  soil.addColorStop(1,'#22262d');
+  ctx.fillStyle=soil;
+  ctx.fill();
+  ctx.strokeStyle='#77717a';
+  ctx.lineWidth=1;
+  ctx.stroke();
+  for (const [x,d,r,a] of surfacePits) {
+    ctx.fillStyle=a>.57?'#99939b33':'#191c246b';
+    ctx.fillRect(x,surface(x)+d+5,r,1+a*2);
+  }
+}
+
+function drawPad() {
+  const site = level();
+  const left = site.pad-site.span/2;
+  const right = site.pad+site.span/2;
+  const y = site.ground;
+  const beam=ctx.createLinearGradient(0,y-108,0,y);
+  beam.addColorStop(0,'#8af6d000');
+  beam.addColorStop(1,'#8af6d02c');
+  ctx.fillStyle=beam;
+  ctx.fillRect(left,y-108,site.span,108);
+  ctx.setLineDash([3,6]);
+  ctx.strokeStyle='#97e5c69b';
+  ctx.beginPath();
+  ctx.moveTo(left,y-80);ctx.lineTo(left,y);
+  ctx.moveTo(right,y-80);ctx.lineTo(right,y);
+  ctx.stroke();
+  ctx.setLineDash([]);
+  ctx.fillStyle='#95e2c8';
+  ctx.fillRect(left,y,site.span,4);
+  ctx.fillStyle='#effcf2';
+  ctx.fillRect(left-3,y-5,8,6);
+  ctx.fillRect(right-5,y-5,8,6);
+  ctx.font='bold 14px monospace';
+  ctx.textAlign='center';
+  ctx.fillStyle='#a7e6d2';
+  ctx.fillText('PAD 0'+(index+1),site.pad,y+27);
+  if (phase==='playing') {
+    ctx.strokeStyle='#fff0d070';
+    ctx.beginPath();
+    ctx.moveTo(ship.x, surface(ship.x)-7);
+    ctx.lineTo(ship.x,surface(ship.x)-17);
+    ctx.stroke();
+  }
+}
+
+function drawShip() {
+  if (phase==='crashed') return;
+  ctx.save();
+  ctx.translate(ship.x,ship.y);
+  ctx.rotate(ship.lean);
+  if (ship.thrust) {
+    ctx.beginPath();
+    ctx.moveTo(-6,10);ctx.lineTo(0,31+6*Math.sin(elapsed*70));ctx.lineTo(6,10);
+    ctx.fillStyle='#ffbc71';
+    ctx.fill();
+    ctx.fillStyle='#fff2be';
+    ctx.fillRect(-2,10,4,10);
+  }
+  ctx.strokeStyle='#e5d7ba';
+  ctx.lineWidth=2;
+  ctx.beginPath();
+  ctx.moveTo(-8,7);ctx.lineTo(-13,16);ctx.lineTo(-15,16);ctx.lineTo(-8,16);
+  ctx.moveTo(8,7);ctx.lineTo(13,16);ctx.lineTo(15,16);ctx.lineTo(8,16);
+  ctx.stroke();
+  ctx.beginPath();
+  ctx.moveTo(-13,8);ctx.lineTo(-10,-6);ctx.lineTo(-5,-14);
+  ctx.lineTo(5,-14);ctx.lineTo(10,-6);ctx.lineTo(13,8);ctx.closePath();
+  ctx.fillStyle='#ffe0b3';
+  ctx.fill();
+  ctx.fillStyle='#546975';
+  ctx.fillRect(-5,-7,10,7);
+  ctx.fillStyle='#9cf4e0';
+  ctx.fillRect(-4,-6,8,2);
+  ctx.fillStyle='#df9053';
+  ctx.fillRect(-11,4,22,4);
+  ctx.restore();
+}
+
+function draw(dt) {
+  landscape();
+  drawPad();
+  if (phase !== 'paused') {
+    for (const p of particles) {
+      p.life-=dt;
+      p.x+=p.vx*dt;
+      p.y+=p.vy*dt;
+      p.vy+=52*dt;
+    }
+    particles=particles.filter(p=>p.life>0);
+  }
+  for (const p of particles) {
+    ctx.fillStyle=`rgba(255,178,105,${p.life/p.max})`;
+    ctx.fillRect(p.x,p.y,p.size,p.size);
+  }
+  drawShip();
+}
+
+window.addEventListener('keydown',event => {
+  if (event.target instanceof HTMLButtonElement && event.code==='Space') return;
+  if (event.code in keys) {
+    event.preventDefault();
+    if (phase==='playing') keyboard.add(event.code);
+  }
+  if (event.repeat) return;
+  if (event.code==='KeyP' || event.code==='Escape') pause();
+  if (event.code==='KeyR') retry();
+});
+window.addEventListener('keyup',event => keyboard.delete(event.code));
+window.addEventListener('blur',() => {clearInputs();if(phase==='playing') pause();});
+document.addEventListener('visibilitychange',() => {if(document.hidden && phase==='playing') pause();});
+for (const button of controls) {
+  button.addEventListener('pointerdown',event => {
+    if (phase!=='playing' || event.button!==0) return;
+    event.preventDefault();
+    touch.set(event.pointerId,button.dataset.key);
+    button.setPointerCapture(event.pointerId);
+  });
+  for (const type of ['pointerup','pointercancel','lostpointercapture']) {
+    button.addEventListener(type,event=>touch.delete(event.pointerId));
+  }
+  button.addEventListener('keydown',event => {
+    if (phase!=='playing' || (event.code!=='Space' && event.code!=='Enter')) return;
+    event.preventDefault();
+    touch.set(button,button.dataset.key);
+  });
+  button.addEventListener('keyup',event => {
+    if (event.code==='Space' || event.code==='Enter') touch.delete(button);
+  });
+  button.addEventListener('blur',()=>touch.delete(button));
+}
+get('pause').onclick=pause;
+get('restart').onclick=retry;
+reset();
+show('작전 시작','첫 번째 착륙','← →로 이동하고 ↑를 짧게 눌러 하강 속도를 줄이세요. 녹색 착륙 패드에 천천히 내려앉으면 성공입니다.','비행 시작',begin);
+
+let previous=performance.now();
+let accumulator=0;
+let lastReading=0;
+function animate(now) {
+  const dt=clamp((now-previous)/1000,0,.04);
+  previous=now;
+  if (phase==='playing') accumulator+=dt;
+  else accumulator=0;
+  while (accumulator>=1/120 && phase==='playing') {
+    step(1/120);
+    accumulator-=1/120;
+  }
+  if (now-lastReading>60) {
+    lastReading=now;
+    updateReadings();
+  }
+  controls.forEach(button=>button.classList.toggle('active',pressed(button.dataset.key)));
+  draw(dt);
+  requestAnimationFrame(animate);
+}
+requestAnimationFrame(animate);
+</script>
+</body>
+</html>
